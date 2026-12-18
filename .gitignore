@@ -3,9 +3,9 @@ __pycache__/
 *.egg-info/
 .ipynb_checkpoints/
 data/progress.json
+notebooks/data/progress.json
 data/*.db
 .DS_Store
-notebooks/
 
 # PyPI build artifacts
 dist/

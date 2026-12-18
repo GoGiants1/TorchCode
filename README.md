@@ -121,6 +121,27 @@ For a modern, standalone coding experience with an integrated IDE and dual-pane 
 
 ---
 
+### Local practice in VS Code on WSL and macOS
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run this command from the TorchCode checkout on each machine:
+
+```bash
+bash scripts/setup-practice.sh
+```
+
+Open the TorchCode folder in VS Code. On WSL, open it in a WSL window and
+install the Python and Jupyter extensions there. On macOS, install the same
+extensions locally. Open `notebooks/00_welcome.ipynb` or a problem notebook,
+then choose **Select Kernel → Python Environments** and select the project's
+`.venv/bin/python`. Run `check(...)` and `hint(...)` from notebook cells.
+The setup script copies missing notebooks from `templates/` and leaves
+existing notebooks intact.
+
+Commit the notebooks you work on (for example, `git add notebooks/01_relu.ipynb`),
+push to your fork, and pull on the other machine before resuming. The local
+environment and judge dashboard are ignored by Git. Your saved notebook cells
+and outputs travel with the commits.
+
 ## 📋 Problem Set
 
 > **Frequency**: 🔥 = very likely in interviews, ⭐ = commonly asked, 💡 = emerging / differentiator
