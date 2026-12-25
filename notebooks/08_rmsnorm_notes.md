@@ -1,6 +1,6 @@
 # 08 · RMSNorm 면접 노트
 
-[연습 노트북](08_rmsnorm.ipynb) · [채점 코드](../torch_judge/tasks/rmsnorm.py) · [예시 풀이](../solutions/08_rmsnorm_solution.ipynb) · [BatchNorm 복습](07_batchnorm_notes.md)
+[연습 노트북](https://github.com/GoGiants1/TorchCode/blob/master/notebooks/08_rmsnorm.ipynb) · [채점 코드](https://github.com/GoGiants1/TorchCode/blob/master/torch_judge/tasks/rmsnorm.py) · [예시 풀이](https://github.com/GoGiants1/TorchCode/blob/master/solutions/08_rmsnorm_solution.ipynb) · [BatchNorm 복습](https://github.com/GoGiants1/TorchCode/blob/master/notebooks/07_batchnorm_notes.md)
 
 **입력마다 달라지는 값은 토큰당 분모 하나다. 학습해서 저장하는 값은 feature당 배율 하나다.** 이 둘을 구분하면 왜 평균에는 `keepdim=True`를 쓰고 마지막에는 `*`를 쓰는지 설명할 수 있다.
 
@@ -81,7 +81,7 @@ def rms_norm(x: torch.Tensor, weight: torch.Tensor, eps: float = 1e-6) -> torch.
 
 ## 4. 검증과 디버깅
 
-[채점기](../torch_judge/tasks/rmsnorm.py)는 기본 2D 입력, 임의의 weight, 3D 입력, 두 입력의 gradient 존재 여부를 확인한다. 마지막 검사는 gradient 수치가 틀려도 통과할 수 있다.
+[채점기](https://github.com/GoGiants1/TorchCode/blob/master/torch_judge/tasks/rmsnorm.py)는 기본 2D 입력, 임의의 weight, 3D 입력, 두 입력의 gradient 존재 여부를 확인한다. 마지막 검사는 gradient 수치가 틀려도 통과할 수 있다.
 
 아래 코드를 위 함수 다음에 실행한다. 내장 정규화 함수는 쓰지 않는다.
 

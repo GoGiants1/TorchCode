@@ -1,6 +1,6 @@
 # 07 · BatchNorm 면접 노트
 
-[연습 노트북](07_batchnorm.ipynb) · [채점 코드](../torch_judge/tasks/batchnorm.py) · [예시 풀이](../solutions/07_batchnorm_solution.ipynb)
+[연습 노트북](https://github.com/GoGiants1/TorchCode/blob/master/notebooks/07_batchnorm.ipynb) · [채점 코드](https://github.com/GoGiants1/TorchCode/blob/master/torch_judge/tasks/batchnorm.py) · [예시 풀이](https://github.com/GoGiants1/TorchCode/blob/master/solutions/07_batchnorm_solution.ipynb)
 
 **2번에서 놓친 핵심은 함수가 끝난 뒤에도 무엇이 남아야 하는가였다.** 학습 중에는 현재 배치로 출력을 계산하고, 다음 호출에서 쓸 통계도 갱신한다. 첫 풀이에서는 출력이 맞았지만 호출자가 가진 통계는 초기값 그대로였다. 현재 노트북의 `mul_().add_()`와 `detach()`가 이 문제를 해결한다.
 
@@ -77,7 +77,7 @@ r.add_(1)
 print(alias)  # tensor([1.])
 ```
 
-[2번 테스트](../torch_judge/tasks/batchnorm.py#L39-L51)는 출력값, running mean, running var 순으로 검사한다. `running_mean not updated correctly`까지 도달했다는 건 출력값 검사를 통과했다는 뜻이다. 첫 풀이에서는 running var에도 같은 문제가 있었다.
+[2번 테스트](https://github.com/GoGiants1/TorchCode/blob/master/torch_judge/tasks/batchnorm.py#L39-L51)는 출력값, running mean, running var 순으로 검사한다. `running_mean not updated correctly`까지 도달했다는 건 출력값 검사를 통과했다는 뜻이다. 첫 풀이에서는 running var에도 같은 문제가 있었다.
 
 ### ② keepdim을 생략할 수 있는 이유
 

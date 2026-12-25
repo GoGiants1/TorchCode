@@ -1,6 +1,6 @@
 # 11 · Sliding Window Attention 면접 노트
 
-[11번 원문](11_sliding_window.ipynb)은 **양방향**이다. 두 번째 문제는 [09번 Causal Self-Attention](09_causal_attention_notes.md)에 과거 거리 제한을 추가한 연습 문제다.
+[11번 원문](https://github.com/GoGiants1/TorchCode/blob/master/notebooks/11_sliding_window.ipynb)은 **양방향**이다. 두 번째 문제는 [09번 Causal Self-Attention](https://github.com/GoGiants1/TorchCode/blob/master/notebooks/09_causal_attention_notes.md)에 과거 거리 제한을 추가한 연습 문제다.
 
 면접에서 “sliding window”만 들었다면 먼저 두 가지를 확인하자.
 
