@@ -93,3 +93,15 @@ torch.testing.assert_close(linear_attention(Q, K, V), weights @ V)
 **What makes it linear?**
 
 > With fixed feature dimensions, doubling the sequence length doubles the work. The two main matrix products each cost O(B S D_k D_v), and the shared key-value matrix takes O(B D_k D_v) space.
+
+## Complexity & optimization · 영어로 말하기
+
+시간 O(BSDₖDᵥ), 중간 공간 O(BS(Dₖ + Dᵥ) + BDₖDᵥ). B·Dₖ·Dᵥ 고정.
+
+**수식 읽기**　`O(S)` → “big O of S” (빅 오 어브 에스)
+
+| 영어 답변 | 한글 발음 · /에서 잠깐 쉬기 |
+|---|---|
+| I multiply keys and values first, then reuse the result for every query. | 아이 멀티플라이 키즈 앤 밸류즈 퍼스트 / 덴 리유즈 더 리절트 포 에브리 쿼리 |
+| That matrix stays the same size as the sequence grows. | 댓 메이트릭스 스테이즈 더 세임 사이즈 / 애즈 더 시퀀스 그로우즈 |
+| Doubling the sequence length roughly doubles both the work and the temporary storage. | 더블링 더 시퀀스 렝쓰 / 러플리 더블즈 보쓰 더 워크 / 앤 더 템퍼레리 스토리지 |

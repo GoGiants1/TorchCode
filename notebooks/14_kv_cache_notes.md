@@ -516,6 +516,18 @@ For predictable lengths and fixed shapes, I’d preallocate a static buffer. For
 
 No. It changes where keys and values live. Full attention still reads the history for each new query.
 
+## Complexity & optimization · 영어로 말하기
+
+한 층에서 한 토큰 생성 시 시간 O(BD² + BTD), 캐시 공간 O(BTD). B·D 고정.
+
+**수식 읽기**　`O(T)` → “big O of T” (빅 오 어브 티)
+
+| 영어 답변 | 한글 발음 · /에서 잠깐 쉬기 |
+|---|---|
+| Each new query scans the cache, so the work per step grows linearly with context length. | 이치 뉴 쿼리 스캔즈 더 캐시 / 소 더 워크 퍼 스텝 그로우즈 리니얼리 / 위드 콘텍스트 렝쓰 |
+| The cache also grows linearly. | 더 캐시 올소 그로우즈 리니얼리 |
+| I’d reserve space up front to avoid copying the whole cache at every step. | 아이드 리저브 스페이스 업 프런트 / 투 어보이드 카피잉 더 홀 캐시 앳 에브리 스텝 |
+
 ## 10. 면접 직전 20초 복습
 
 - 새 Q 길이 S, 전체 K/V 길이 P+S. 각각 과거부터 `cat(dim=-2)`.

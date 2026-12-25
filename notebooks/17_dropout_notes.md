@@ -137,6 +137,18 @@ Yes. I’d use `torch.bernoulli(torch.full_like(x, 1 - self.p))` because a one m
 **What does the backward pass do?**  
 It multiplies the upstream gradient by the same mask and scale used in the forward pass. I don’t sample a new mask.
 
+## Complexity & optimization · 영어로 말하기
+
+일반 훈련 경로의 시간·중간 공간 O(N), 평가 시 둘 다 O(1).
+
+**수식 읽기**　`O(1)` → “big O of one” (빅 오 어브 원)
+
+| 영어 답변 | 한글 발음 · /에서 잠깐 쉬기 |
+|---|---|
+| During training, I sample one mask value per element. | 듀어링 트레이닝 / 아이 샘플 원 매스크 밸류 퍼 엘러먼트 |
+| That takes linear time and linear space. | 댓 테익스 리니어 타임 앤 리니어 스페이스 |
+| At evaluation time, I just return the input, so both costs are constant. | 앳 이밸류에이션 타임 / 아이 저스트 리턴 디 인풋 / 소 보쓰 코스츠 아 콘스턴트 |
+
 ## 7. 면접 직전 20초 복습
 
 - `p`는 제거 확률, `1-p`는 생존 확률. 학습 시 `x * (torch.rand_like(x) >= p) / (1-p)`.

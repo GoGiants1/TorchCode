@@ -206,6 +206,18 @@ No. Here I compute the full score matrix before applying the mask. A specialized
 
 The score computation costs O(B T² D), and the weighted sum costs O(B T² Dv). The output shape is B by T by Dv.
 
+## Complexity & optimization · 영어로 말하기
+
+시간 O(BT²(D + Dᵥ)), 점수 공간 O(BT²). B·D·Dᵥ 고정.
+
+**수식 읽기**　`O(T²)` → “big O of T squared” (빅 오 어브 티 스퀘어드)
+
+| 영어 답변 | 한글 발음 · /에서 잠깐 쉬기 |
+|---|---|
+| I compute every pair before masking, so time is quadratic in T. | 아이 컴퓨트 에브리 페어 비포어 매스킹 / 소 타임 이즈 콰드래틱 인 티 |
+| The scores also take quadratic space. | 더 스코어즈 올소 테이크 / 콰드래틱 스페이스 |
+| I’d skip blocks above the diagonal. That saves work, but time is still quadratic. | 아이드 스킵 블락스 어버브 더 다이애거널 / 댓 세이브즈 워크 / 벗 타임 이즈 스틸 콰드래틱 |
+
 ## 5. 막혔을 때 바로 쓰는 영어
 
 | 상황 | 말하면서 복구하기 |

@@ -228,6 +228,18 @@ There are still eight query heads computing scores. The two attention matrix mul
 
 For full-sequence autoregressive training, yes. I’d mask future positions before softmax. Grouping determines which heads share K and V. Causality determines which tokens each query can see.
 
+## Complexity & optimization · 영어로 말하기
+
+D = H × dₖ. 투영 포함 시간 O(BLD² + BL²D), 중간 공간 O(BLD + BHL²).
+
+**수식 읽기**　`O(BHL²)` → “big O of B times H times L squared” (빅 오 어브 비 타임즈 에이치 타임즈 엘 스퀘어드)
+
+| 영어 답변 | 한글 발음 · /에서 잠깐 쉬기 |
+|---|---|
+| Sharing keys and values reduces projection work. | 셰어링 키즈 앤 밸류즈 / 리듀시즈 프로젝션 워크 |
+| Each query head still builds its own score matrix, so time and space stay quadratic in L. | 이치 쿼리 헤드 스틸 빌즈 잇츠 오운 스코어 메이트릭스 / 소 타임 앤 스페이스 스테이 콰드래틱 인 엘 |
+| I’d let each group read the same keys and values without making copies. | 아이드 렛 이치 그룹 / 리드 더 세임 키즈 앤 밸류즈 / 위다웃 메이킹 카피즈 |
+
 ## 5. 막혔을 때 바로 쓰는 영어
 
 | 상황 | 말하면서 복구하기 |

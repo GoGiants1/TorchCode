@@ -281,6 +281,18 @@ concat = torch.cat([head0, head1], dim=-1)
 
 > In this implementation, each head materializes an N-by-N score matrix for self-attention. Doubling the sequence length quadruples the number of scores. A memory-efficient attention kernel can avoid storing the full matrix.
 
+## Complexity & optimization · 영어로 말하기
+
+L = S = N, B·H·D 고정. 투영 O(BND²), attention O(BN²D), 중간 공간 O(BND + BHN²).
+
+**수식 읽기**　`O(N²)` → “big O of N squared” (빅 오 어브 엔 스퀘어드)
+
+| 영어 답변 | 한글 발음 · /에서 잠깐 쉬기 |
+|---|---|
+| Time is quadratic in sequence length. | 타임 이즈 / 콰드래틱 인 시퀀스 렝쓰 |
+| Each head stores a square matrix of scores. | 이치 헤드 스토어즈 / 어 스퀘어 메이트릭스 어브 스코어즈 |
+| I’d process scores in blocks to cut peak memory. | 아이드 프로세스 스코어즈 인 블락스 / 투 컷 피크 메머리 |
+
 ## 8. 면접 직전 20초 요약
 
 > I project Q, K, and V, split each token’s features into heads, and move the head axis forward. Each query scores all keys, then takes a weighted sum of values. Finally, I move the heads back, concatenate them per query, and apply the output projection.

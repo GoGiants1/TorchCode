@@ -191,6 +191,18 @@ Ignoring biases, a standard FFN with width four D has eight D squared weights. S
 **Would combining the input projections halve the compute?**  
 No. I'd still produce twice as many output features in that one call. It may reduce launch overhead, so I'd benchmark it on the target hardware.
 
+## Complexity & optimization · 영어로 말하기
+
+N = B × T. 시간 O(NDH), 중간 공간 O(NH), 파라미터 O(DH).
+
+**수식 읽기**　`O(NDH)` → “big O of N times D times H” (빅 오 어브 엔 타임즈 디 타임즈 에이치)
+
+| 영어 답변 | 한글 발음 · /에서 잠깐 쉬기 |
+|---|---|
+| Each projection needs about N times D times H multiplications. | 이치 프로젝션 니즈 어바웃 / 엔 타임즈 디 타임즈 에이치 멀티플리케이션즈 |
+| I store H hidden values per token in each branch. | 아이 스토어 에이치 히든 밸류즈 / 퍼 토큰 인 이치 브랜치 |
+| I’d fuse the activation and the multiplication to save a temporary tensor. | 아이드 퓨즈 디 액티베이션 앤 더 멀티플리케이션 / 투 세이브 어 템퍼레리 텐서 |
+
 ## 8. 면접 직전 20초 복습
 
 - 같은 x에서 두 번 `D → H`. **gate에만 SiLU**, 같은 좌표끼리 `*`, 마지막에 `H → D`.

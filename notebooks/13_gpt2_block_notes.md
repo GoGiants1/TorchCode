@@ -155,6 +155,18 @@ It preserves the attention update even if the MLP returns zero.
 **Does broadcasting the mask remove the quadratic memory cost?**  
 No. It saves mask storage, but this implementation still materializes a score matrix per head.
 
+## Complexity & optimization · 영어로 말하기
+
+시간 O(BLD² + BL²D), 중간 공간 O(BLD + BHL²). B·H·D 고정.
+
+**수식 읽기**　`O(L²)` → “big O of L squared” (빅 오 어브 엘 스퀘어드)
+
+| 영어 답변 | 한글 발음 · /에서 잠깐 쉬기 |
+|---|---|
+| The linear layers scale linearly with length, but attention scales quadratically. | 더 리니어 레이어즈 스케일 리니얼리 위드 렝쓰 / 벗 어텐션 스케일즈 콰드래티클리 |
+| Each head stores L squared scores per sample. | 이치 헤드 스토어즈 / 엘 스퀘어드 스코어즈 퍼 샘플 |
+| I’d use tiled attention to save memory on long sequences. | 아이드 유즈 타일드 어텐션 / 투 세이브 메머리 온 롱 시퀀시즈 |
+
 ## 7. 면접 직전 20초 복습
 
 - `(B,L,D) → (B,H,L,d_k)`에서 `d_k = D/H`.

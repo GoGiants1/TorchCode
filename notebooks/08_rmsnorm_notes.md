@@ -219,6 +219,18 @@ They answer different questions. Pre-norm tells me where normalization goes rela
 
 With a single nonzero feature whose square is much larger than epsilon, RMSNorm returns approximately its sign times the learned scale. LayerNorm subtracts the feature from itself, leaving only the bias.
 
+## Complexity & optimization · 영어로 말하기
+
+시간·중간 공간 O(BTD), 토큰별 RMS O(BT).
+
+**수식 읽기**　`O(BTD)` → “big O of B times T times D” (빅 오 어브 비 타임즈 티 타임즈 디)
+
+| 영어 답변 | 한글 발음 · /에서 잠깐 쉬기 |
+|---|---|
+| Time scales linearly with the number of elements. | 타임 스케일즈 리니얼리 / 위드 더 넘버 어브 엘러먼츠 |
+| Squaring the input creates a full-size temporary tensor. | 스퀘어링 디 인풋 / 크리에이츠 어 풀 사이즈 템퍼레리 텐서 |
+| I’d fuse the square and the sum to avoid storing those squares. | 아이드 퓨즈 더 스퀘어 앤 더 섬 / 투 어보이드 스토어링 도즈 스퀘어즈 |
+
 ## 7. 면접 직전 20초 체크
 
 - **축** — 토큰마다 분모 하나. `(B,T,D) → (B,T,1)`.

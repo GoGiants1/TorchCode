@@ -208,6 +208,18 @@ N=8, P=4일 때 순서대로 두 토큰씩 배정하면 유효한 query-key 쌍�
 >
 > For causal training, late queries have more work. I’d try pairing early and late chunks, preserve their global positions, and benchmark the busiest rank again.
 
+## Complexity & optimization · 영어로 말하기
+
+분산 순전파, S = N/P. rank당 연산 O(BNSD), 로컬 공간 O(BSD + BS²), 전체 연산 O(BN²D).
+
+**수식 읽기**　`O(N²/P)` → “big O of N squared over P” (빅 오 어브 엔 스퀘어드 오버 피)
+
+| 영어 답변 | 한글 발음 · /에서 잠깐 쉬기 |
+|---|---|
+| With P ranks, each rank handles N squared over P pairs per sample. | 위드 피 랭크스 / 이치 랭크 핸들즈 엔 스퀘어드 오버 피 페어즈 / 퍼 샘플 |
+| I keep one score block in memory at a time. | 아이 킵 원 스코어 블락 / 인 메머리 앳 어 타임 |
+| I’d transfer the next block while computing on the current one. | 아이드 트랜스퍼 더 넥스트 블락 / 와일 컴퓨팅 온 더 커런트 원 |
+
 ## 4. 관련 공개 문제와 추가 연습
 
 ### 실제 공개 과제와 저장소 문제

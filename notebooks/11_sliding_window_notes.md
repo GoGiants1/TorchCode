@@ -176,3 +176,15 @@ torch.testing.assert_close(causal(Q, K, V, 4), prefix_mean)
 - 양방향은 “How far apart are these positions?”라고 묻고 절댓값을 쓴다.
 - Causal은 “How far back is this key?”라고 묻고 부호를 유지한다.
 - 두 풀이 모두 `True`를 허용으로 정의했으므로 `masked_fill`에는 `~allowed`를 넘긴다.
+
+## Complexity & optimization · 영어로 말하기
+
+B·D·Dᵥ 고정. 시간과 점수 공간은 전체 마스크 방식 O(L²), 행마다 최대 k개 점수만 계산·저장하면 O(Lk).
+
+**수식 읽기**　`O(Lk)` → “big O of L times K” (빅 오 어브 엘 타임즈 케이)
+
+| 영어 답변 | 한글 발음 · /에서 잠깐 쉬기 |
+|---|---|
+| A dense mask still takes quadratic time and space. | 어 덴스 매스크 스틸 테익스 / 콰드래틱 타임 앤 스페이스 |
+| I’d compute and store only the scores inside each window. | 아이드 컴퓨트 앤 스토어 / 온리 더 스코어즈 인사이드 이치 윈도우 |
+| With a fixed window, both costs grow linearly with sequence length. | 위드 어 픽스트 윈도우 / 보쓰 코스츠 그로우 리니얼리 / 위드 시퀀스 렝쓰 |

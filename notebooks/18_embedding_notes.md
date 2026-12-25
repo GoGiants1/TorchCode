@@ -140,6 +140,18 @@ Here the gradient is dense. Unused rows contain zeros, but they still take up me
 
 PyTorch indexing would count from the end. If negative IDs are invalid and the caller can't guarantee valid inputs, I'd check the bounds before indexing.
 
+## Complexity & optimization · 영어로 말하기
+
+순전파 시간·출력 공간 O(ND), 테이블 공간 O(VD).
+
+**수식 읽기**　`O(ND)` → “big O of N times D” (빅 오 어브 엔 타임즈 디)
+
+| 영어 답변 | 한글 발음 · /에서 잠깐 쉬기 |
+|---|---|
+| For each of N IDs, I copy a row of D values. | 포 이치 어브 엔 아이디즈 / 아이 카피 어 로우 어브 디 밸류즈 |
+| That’s N times D values in the output. | 댓츠 엔 타임즈 디 밸류즈 / 인 디 아웃풋 |
+| Direct indexing lets me skip the one-hot matrix and read only the rows I need. | 다이렉트 인덱싱 렛츠 미 / 스킵 더 원 핫 메이트릭스 / 앤 리드 온리 더 로우즈 아이 니드 |
+
 ## 7. 면접 직전 20초 복습
 
 - 같은 ID는 같은 행을 공유한다. `W.shape == (V, D)`이고 `W[indices]`는 입력 뒤에 `D`를 붙인다.

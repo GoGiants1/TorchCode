@@ -190,6 +190,18 @@ $$
 **Does “exact” mean free of floating-point error?**  
 No. For a large negative input, erf can round to −1, so adding 1 loses the small tail probability. The equivalent expression $\Phi(x)=\tfrac12\operatorname{erfc}(-x/\sqrt2)$ avoids that subtraction. I’d check the target dtype against a higher-precision reference.
 
+## Complexity & optimization · 영어로 말하기
+
+시간 O(N), eager 실행의 중간 공간 O(N).
+
+**수식 읽기**　`O(N)` → “big O of N” (빅 오 어브 엔)
+
+| 영어 답변 | 한글 발음 · /에서 잠깐 쉬기 |
+|---|---|
+| I do a fixed amount of work per element, so time is linear. | 아이 두 어 픽스트 어마운트 어브 워크 퍼 엘러먼트 / 소 타임 이즈 리니어 |
+| The intermediate tensors are as large as the input. | 디 인터미디엇 텐서즈 / 아 애즈 라지 애즈 디 인풋 |
+| I’d fuse the operations into one kernel to reduce memory traffic. | 아이드 퓨즈 디 오퍼레이션즈 / 인투 원 커널 / 투 리듀스 메머리 트래픽 |
+
 ## 7. 면접 직전 20초 복습
 
 - **Forward** — $x\Phi(x)=0.5x(1+\operatorname{erf}(x/\sqrt2))$. 임계값을 넘을 확률을 곱한다.

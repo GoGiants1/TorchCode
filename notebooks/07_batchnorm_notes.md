@@ -341,6 +341,18 @@ assert torch.equal(rm, before[0]) and torch.equal(rv, before[1])
 
 > The running mean has no gradient history, and momentum is a fixed scalar. So the multiplication has no path back to the input. The batch mean does depend on the input, so I detach it before adding it to the buffer. If the multiplier came from the model, I’d detach that too for this bookkeeping update.
 
+## Complexity & optimization · 영어로 말하기
+
+훈련 시 시간·중간 공간 O(ND), feature별 통계 O(D).
+
+**수식 읽기**　`O(ND)` → “big O of N times D” (빅 오 어브 엔 타임즈 디)
+
+| 영어 답변 | 한글 발음 · /에서 잠깐 쉬기 |
+|---|---|
+| I visit every feature in every sample. | 아이 비짓 에브리 피처 / 인 에브리 샘플 |
+| The normalized batch takes up as much space as the input. | 더 노멀라이즈드 배치 / 테익스 업 애즈 머치 스페이스 애즈 디 인풋 |
+| At inference, I reuse the running statistics to skip the batch reductions. | 앳 인퍼런스 / 아이 리유즈 더 러닝 스터티스틱스 / 투 스킵 더 배치 리덕션즈 |
+
 ## 8. 면접 직전 20초 요약
 
 **열별로 계산 → 학습 출력과 통계 저장 경로 분리 → 추론 시 저장값 사용 → 출력과 호출 후 상태를 각각 검증.**

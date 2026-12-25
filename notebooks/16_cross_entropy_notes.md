@@ -158,6 +158,18 @@ Yes. I can compute `logits.logsumexp(dim=1) - logits[rows, targets]` and average
 **Would the same indexing work for soft labels?**  
 A soft target can assign weight to several classes. I'd multiply each log probability by its target weight, sum across classes, and take the negative batch mean.
 
+## Complexity & optimization · 영어로 말하기
+
+시간·중간 공간 O(BC), 행별 통계 O(B).
+
+**수식 읽기**　`O(BC)` → “big O of B times C” (빅 오 어브 비 타임즈 씨)
+
+| 영어 답변 | 한글 발음 · /에서 잠깐 쉬기 |
+|---|---|
+| I scan all C classes for each of the B examples. | 아이 스캔 올 씨 클래스즈 / 포 이치 어브 더 비 이그잼플즈 |
+| The log probabilities take as much space as the logits. | 더 로그 프라버빌리티즈 / 테이크 애즈 머치 스페이스 애즈 더 로짓츠 |
+| I can subtract the target logit from the row’s log-sum-exp to skip that extra matrix. | 아이 캔 섭트랙트 더 타깃 로짓 / 프럼 더 로우즈 로그 섬 엑스피 / 투 스킵 댓 엑스트라 메이트릭스 |
+
 ## 7. 면접 직전 20초 복습
 
 - $\mathrm{CE}(x,y)=\mathrm{logsumexp}(x)-x_y$. 분모에는 모든 클래스, 분자에는 정답 하나.
