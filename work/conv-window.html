@@ -1,0 +1,55 @@
+<div id="conv-window" class="tabular-nums">
+<style>
+#conv-window .flow{display:flex;align-items:center;justify-content:space-evenly;gap:10px;flex-wrap:wrap;margin:16px 0;text-align:center}
+#conv-window .mat{display:grid;gap:3px;margin:6px auto}
+#conv-window .mat span{display:grid;place-items:center;background:var(--secondary);border-radius:4px;width:clamp(26px,5vw,38px);aspect-ratio:1}
+#conv-window .mat .hit{background:color-mix(in srgb,var(--viz-series-1) 22%,var(--background));font-weight:600;outline:1px solid var(--viz-series-1)}
+#conv-window .mat .ans{background:color-mix(in srgb,var(--viz-series-2) 26%,var(--background));font-weight:600;outline:2px solid var(--viz-series-2)}
+#conv-window .strip{display:grid;grid-template-columns:repeat(12,1fr);gap:2px;text-align:center;font-size:12px;margin:6px 0}
+#conv-window .strip div{background:var(--secondary);line-height:1.8;border-radius:3px}
+#conv-window .strip .pick{background:color-mix(in srgb,var(--viz-series-1) 22%,var(--background));outline:1px solid var(--viz-series-1);font-weight:600}
+#conv-window .strip b{display:block;background:color-mix(in srgb,var(--viz-series-2) 22%,var(--background));margin-top:5px}
+</style>
+<h3>입력 한 채널 · 필터 하나</h3>
+<div class="text-small">stride 1　padding 0　bias 없음</div>
+<div class="flow">
+<div>가로 W = 5 →<div class="mat" id="cw-in"></div>↓ 세로 H = 4</div>
+<div>필터 2 × 2<div class="mat" id="cw-k"></div></div>
+<div>출력 3 × 4<div class="mat" id="cw-out"></div></div>
+</div>
+<label class="form-label"><span id="cw-pos" aria-live="polite"></span>
+<input class="form-range" type="range" min="0" max="11" value="6" step="1"></label>
+<hr>
+<h3>for문 · 현재 위치</h3>
+<div id="cw-code" class="flow"></div>
+<h3>F.unfold · 위치별로 한 열씩</h3>
+<div class="strip" id="cw-cols"></div>
+<div class="text-small">위 네 줄은 패치 값 · 맨 아래는 필터와 내적한 결과</div>
+<script>
+(()=>{
+const root=document.getElementById('conv-window'), el=id=>root.querySelector('#cw-'+id), slider=root.querySelector('input')
+const x=Array.from({length:20},(_,i)=>i+1),k=[1,0,0,1]
+const patches=Array.from({length:12},(_,n)=>[0,1,5,6].map(d=>d+Math.floor(n/4)*5+n%4))
+const out=patches.map(p=>p.reduce((v,d,t)=>v+x[d]*k[t],0))
+function grid(id,w,values,cls){
+const g=el(id)
+g.style.gridTemplateColumns='repeat('+w+',auto)'
+g.innerHTML=values.map((v,i)=>'<span class="'+cls(i)+'">'+v+'</span>').join('')
+}
+function draw(){
+const n=+slider.value,i=Math.floor(n/4),j=n%4,p=patches[n]
+grid('in',5,x,t=>p.includes(t)?'hit':'')
+grid('k',2,k,()=> '')
+grid('out',4,out,t=>t===n?'ans':'')
+el('pos').textContent='위치 '+(n+1)+' / 12　·　행 i = '+i+'　열 j = '+j
+el('code').innerHTML='<code>x[0, 0, '+i+':'+(i+2)+', '+j+':'+(j+2)+']</code><span>'+p.map((d,t)=>x[d]+'×'+k[t]).join(' + ')+' = <strong>'+out[n]+'</strong></span>'
+el('cols').innerHTML=patches.map((a,t)=>'<div class="'+(t===n?'pick':'')+'">'+a.map(d=>x[d]).join('<br>')+'<b>'+out[t]+'</b></div>').join('')
+}
+function restore(s){const n=s?.modelContent?.index;if(Number.isInteger(n)&&n>=0&&n<12)slider.value=n;draw()}
+restore(window.openai?.widgetState)
+window.addEventListener('openai:set_globals',e=>{if(e.detail?.globals?.widgetState)restore(e.detail.globals.widgetState)})
+slider.oninput=draw
+slider.onchange=()=>window.openai?.setWidgetState?.({modelContent:{index:+slider.value},privateContent:null}).catch(()=>{})
+})()
+</script>
+</div>
