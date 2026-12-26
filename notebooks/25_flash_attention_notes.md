@@ -25,6 +25,23 @@
 
 표의 범위는 모두 시퀀스 축이다. **Q를 나누면 서로 독립인 출력 행이 나뉜다. K를 나누면 같은 행의 분모가 여러 조각으로 나뉜다.** 그래서 i가 바뀌면 상태를 초기화하고, j가 바뀌면 상태를 이어 간다. K와 V는 같은 토큰의 쌍이므로 항상 같은 범위를 읽는다.
 
+### 변수 이름 읽는 법
+
+본문과 모든 예제는 [Triton Fused Attention의 `_attn_fwd_inner`](https://triton-lang.org/main/getting-started/tutorials/06-fused-attention.html) 표기를 따른다. [FlashAttention 공식 CuTe DSL 구현](https://github.com/Dao-AILab/flash-attention/blob/main/flash_attn/cute/softmax.py)은 일부 이름이 달라 아래에 대응시켰다. 입력 `Q, K, V`와 `block_size`는 문제의 함수 시그니처를 유지한다.
+
+| 본문과 Triton | 수식 | 의미 |
+|---|---|---|
+| `q`, `k`, `v` | $Q_i,K_j,V_j$ | 현재 읽은 Q, K, V 타일 |
+| `qk` | $Q_i K_j^T/\sqrt D$ | 최댓값을 빼기 전의 점수 |
+| `m_i` → `m_ij` | $m\to m'$ | 이전 기준 → 이번 블록까지 반영한 기준 |
+| `alpha` | $e^{m-m'}$ | 과거 합에 곱하는 보정 계수 |
+| `p` | $e^{s-m'}$ | 이번 블록의 정규화 전 가중치 |
+| `l_ij` | $\sum_{j\in U}p_j$ | 새 블록 U가 분모에 더하는 값 |
+| `l_i` | $\ell$ | 누적 분모. 첫 글자는 소문자 L이다. |
+| `acc` | $\mathrm{acc}$ | 정규화 전 V 가중합 |
+
+CuTe DSL에서 `row_max_old` → `row_max_new`는 `m_i` → `m_ij`, `acc_scale`은 `alpha`, `row_sum`은 `l_i`에 대응한다. 표의 수식은 자연지수 기준이다. 손계산에서 $s_j$의 $j$는 토큰 하나를 가리키고 코드의 `j`는 K/V 블록의 시작 위치다.
+
 <a id="hand"></a>
 
 ## 2. 한 행을 손으로 계산하기
@@ -54,7 +71,7 @@ $$
 
 $$
 m=\max_{j\in T}s_j,\quad
-\mathrm{sm}=\sum_{j\in T}e^{s_j-m},\quad
+\ell=\sum_{j\in T}e^{s_j-m},\quad
 \mathrm{acc}=\sum_{j\in T}e^{s_j-m}v_j.
 $$
 
@@ -79,16 +96,16 @@ $$
 
 점수 $s_j$가 약분되므로 같은 query 행의 모든 과거 토큰에 같은 비율을 쓸 수 있다. 최댓값이 커지면 과거 가중치는 작아져야 한다. 이때 $\alpha>1$이 나왔다면 뺄셈 순서를 확인한다.
 
-### ② sm에는 왜 α를 곱할까?
+### ② 분모 `l_i`에는 왜 α를 곱할까?
 
 과거 토큰을 다시 읽을 수 있다고 가정하고 네 토큰의 분모를 전부 새 기준으로 계산해 보자.
 
 $$
 \begin{aligned}
-\mathrm{sm}_{\mathrm{new}}
+\ell_{\mathrm{new}}
 &=\underbrace{(1/4+2/4)}_{\text{tokens 1, 2}}
  +\underbrace{(4/4+4/4)}_{\text{tokens 3, 4}}\\
-&=\tfrac12\underbrace{(1/2+2/2)}_{\mathrm{sm}_{\mathrm{old}}}+(1+1)\\
+&=\tfrac12\underbrace{(1/2+2/2)}_{\ell_{\mathrm{old}}}+(1+1)\\
 &=\tfrac12\times1.5+2=2.75.
 \end{aligned}
 $$
@@ -110,7 +127,7 @@ $$
 \end{aligned}
 $$
 
-여기서 $1\cdot8+1\cdot10$이 코드의 `p @ v_block`에 해당한다. V가 D차원 벡터여도 각 성분에 같은 가중치를 곱하므로 분배법칙이 그대로 성립한다. 그래서 `alpha`의 마지막 축 크기는 1이고 `acc`의 마지막 축 크기는 D여도 된다.
+여기서 $1\cdot8+1\cdot10$이 코드의 `p @ v`에 해당한다. V가 D차원 벡터여도 각 성분에 같은 가중치를 곱하므로 분배법칙이 그대로 성립한다. 그래서 `alpha`의 마지막 축 크기는 1이고 `acc`의 마지막 축 크기는 D여도 된다.
 
 ### ④ 어차피 나누면 α가 약분되지 않을까?
 
@@ -123,7 +140,7 @@ $$
 
 원래 가중치로도 첫 블록의 비중은 $(1+2)/(1+2+4+4)=3/11$로 약 27%다. 새 블록까지 합친 뒤 전체에 α를 곱하면 분자와 분모에서 약분되어 첫 줄의 잘못된 비중이 그대로 남는다.
 
-### ⑤ 두 줄의 코드를 수식에서 복원하기
+### ⑤ 누적 코드를 수식에서 복원하기
 
 과거 key 집합을 $T$, 새 블록을 $U$라고 하자. 과거 항에만 다음 등식을 적용한다.
 
@@ -135,9 +152,9 @@ $$
 
 $$
 \begin{aligned}
-\mathrm{sm}_{\mathrm{new}}
+\ell_{\mathrm{new}}
 &=\sum_{j\in T}\alpha e^{s_j-m}+\sum_{j\in U}p_j
-=\alpha\,\mathrm{sm}_{\mathrm{old}}+\sum_{j\in U}p_j,\\
+=\alpha\,\ell_{\mathrm{old}}+\sum_{j\in U}p_j,\\
 \mathrm{acc}_{\mathrm{new}}
 &=\sum_{j\in T}\alpha e^{s_j-m}v_j+\sum_{j\in U}p_jv_j
 =\alpha\,\mathrm{acc}_{\mathrm{old}}+\sum_{j\in U}p_jv_j.
@@ -147,11 +164,12 @@ $$
 더하기 기호를 기준으로 왼쪽은 **과거 합의 기준 변경**, 오른쪽은 **새 토큰의 기여분**으로 읽는다.
 
 ```text
-sm  = alpha * sm  + p.sum(dim=-1, keepdim=True)   # 0.5 × 1.5 +  2
-acc = alpha * acc + p @ v_block                   # 0.5 × 6   + 18
+l_ij = p.sum(dim=-1, keepdim=True)
+l_i = alpha * l_i + l_ij  # 0.5 × 1.5 +  2
+acc = alpha * acc + p @ v       # 0.5 × 6   + 18
 ```
 
-| 단계 | 새 최댓값 | 과거 보정 α | 새 블록의 p | sm | acc |
+| 단계 | 새 최댓값 | 과거 보정 α | 새 블록의 p | l_i | acc |
 |---|---|---:|---|---|---|
 | 초기 | −∞ | — | — | 0 | 0 |
 | 토큰 1, 2 | ln 2 | 0 | [½, 1] | 1.5 | ½×2 + 5 = 6 |
@@ -163,7 +181,7 @@ acc = alpha * acc + p @ v_block                   # 0.5 × 6   + 18
 
 **기준이 바뀐 쪽에 곱한다.** 지금까지는 새 블록을 처음부터 전체 최댓값으로 계산했다. 이번에는 두 블록 A, B가 서로의 점수를 모르는 상태에서 각자 최댓값을 빼고 계산했다고 하자.
 
-| 블록 | 자체 최댓값 | 자체 sm | 자체 acc | 전체 기준으로 바꿀 때 곱할 값 |
+| 블록 | 자체 최댓값 | 자체 l_i | 자체 acc | 전체 기준으로 바꿀 때 곱할 값 |
 |---|---|---:|---:|---:|
 | A (토큰 1, 2) | ln 2 | 1.5 | 6 | ½ |
 | B (토큰 3, 4) | ln 4 | 2 | 18 | 1 |
@@ -172,12 +190,12 @@ acc = alpha * acc + p @ v_block                   # 0.5 × 6   + 18
 
 $$
 \begin{aligned}
-\mathrm{sm}&=a\,\mathrm{sm}_A+b\,\mathrm{sm}_B=0.5\times1.5+1\times2=2.75,\\
+\ell&=a\,\ell_A+b\,\ell_B=0.5\times1.5+1\times2=2.75,\\
 \mathrm{acc}&=a\,\mathrm{acc}_A+b\,\mathrm{acc}_B=0.5\times6+1\times18=21.
 \end{aligned}
 $$
 
-**B를 먼저 읽고 A가 나중에 온다면?** 과거 B의 보정 계수는 1이다. 그런데 A의 자체 가중치 [½, 1]을 그대로 더하면 틀린다. 모범 답안의 `p = exp(attn_score_b - _mx)`는 A의 점수에서 처음부터 ln 4를 빼서 [¼, ½]을 만든다. A에 필요한 ½이 이미 반영된 것이다. **새 블록 자체의 최댓값을 빼는지, 지금까지의 전체 최댓값을 빼는지**가 핵심이다.
+**B를 먼저 읽고 A가 나중에 온다면?** 과거 B의 보정 계수는 1이다. 그런데 A의 자체 가중치 [½, 1]을 그대로 더하면 틀린다. 모범 답안의 `p = torch.exp(qk - m_ij)`는 A의 점수에서 처음부터 ln 4를 빼서 [¼, ½]을 만든다. A에 필요한 ½이 이미 반영된 것이다. **새 블록 자체의 최댓값을 빼는지, 지금까지의 전체 최댓값을 빼는지**가 핵심이다.
 
 [Milakov와 Gimelshein의 Online Normalizer, 식 (4)](https://arxiv.org/pdf/1805.02867#page=4)는 두 블록의 최댓값과 분모를 이렇게 합친다. 여기서는 같은 분배법칙을 V의 가중합까지 확장했다. 어떤 순서로 합쳐도 같은 토큰 집합의 합을 나타내므로 여러 블록을 병렬로 계산한 뒤 쌍으로 합칠 수도 있다. 부동소수점에서는 덧셈 순서에 따라 작은 차이가 생길 수 있다.
 
@@ -194,25 +212,14 @@ import math
 import torch
 
 def reference(Q, K, V):
-    scores = Q @ K.transpose(-2, -1) / math.sqrt(Q.size(-1))
-    return scores.softmax(dim=-1) @ V
+    qk_scale = 1 / math.sqrt(Q.size(-1))
+    qk = (Q @ K.transpose(-2, -1)) * qk_scale
+    return qk.softmax(dim=-1) @ V
 ```
 
 `(B, S, D) @ (B, D, S) → (B, S, S)`. 마지막 축은 한 query가 비교하는 key들이다. 이 축을 따라 정규화하고 V를 곱한다. 모든 블록 쌍을 한 번에 벡터화해도 점수 원소를 전부 만들면 여전히 배치당 S²개다.
 
 ### B. K/V만 나눠서 누적식 익히기
-
-이 예제의 중간 변수는 [Triton 공식 예제의 `_attn_fwd_inner`](https://triton-lang.org/main/getting-started/tutorials/06-fused-attention.html)에 맞췄다. C의 제출용 코드는 노트북의 이름을 따른다. 같은 행에서 **i는 Q 블록, j는 지금 읽는 K/V 블록**이다.
-
-| 의미 | 노트북과 C | Triton과 B |
-|---|---|---|
-| 스케일을 적용한 점수 | `attn_score_b` | `qk` (최댓값을 빼기 전) |
-| 이전 기준 → 갱신한 기준 | `mx` → `_mx` | `m_i` → `m_ij` |
-| 과거 보정 계수 | `alpha` | `alpha` |
-| 새 블록의 지수 가중치 | `p` | `p` |
-| 이번 블록의 분모 기여분 | `p.sum(dim=-1, keepdim=True)` | `l_ij` |
-| 누적 분모 | `sm` | `l_i` |
-| 정규화 전 분자 | `acc` | `acc` |
 
 `m_ij`는 과거까지 반영한 최댓값이고 `l_ij`는 이번 블록에서만 더할 양이다. 아래 코드는 자연지수와 0으로 초기화한 분모를 쓴다. Triton 예제는 분모를 1로 시작해도 첫 유한 블록에서 `alpha=0`이 곱해져 초기값이 사라진다.
 
@@ -244,43 +251,34 @@ def stream_kv(Q, K, V, block_size=32):
 
 ### C. 이중 루프 모범 답안
 
-노트북의 변수명을 그대로 쓴다. 원문에서는 `L_q = L_k = S`이고 `bl_q`는 아래 표의 `Br`이다. `Br`과 `Bc`는 현재 Q 블록과 K/V 블록의 실제 토큰 수다. 예를 들어 S=7, 블록 크기 3이면 길이가 3, 3, 1이다. 마지막 Q 블록과 첫 K 블록을 곱할 때는 Br=1, Bc=3이다.
+원문에서는 Q와 K/V의 길이가 모두 `S`다. `Br`과 `Bc`는 각각 현재 `q`와 `k`의 실제 토큰 수다. 예를 들어 S=7, 블록 크기 3이면 길이가 3, 3, 1이다. 마지막 Q 블록과 첫 K 블록을 곱할 때는 Br=1, Bc=3이다.
 
 ```python
 def flash_attention(Q: torch.Tensor, K: torch.Tensor, V: torch.Tensor, block_size=32):
 
-    B, L_q, D = Q.size()
-    L_k = K.size(1)
+    B, S, D = Q.shape
+    qk_scale = 1 / math.sqrt(D)
     out = torch.zeros_like(Q)
 
-    for i in range(0, L_q, block_size):
-        q_block = Q[:, i:i + block_size, :]
-        bl_q = q_block.size(1)
-        
-        mx = Q.new_full((B, bl_q, 1), -torch.inf)
-        sm = Q.new_zeros((B, bl_q, 1))
-        acc = torch.zeros_like(q_block)
+    for i in range(0, S, block_size):
+        q = Q[:, i:i + block_size, :]
+        m_i = Q.new_full((B, q.size(1), 1), -torch.inf)
+        l_i = torch.zeros_like(m_i)
+        acc = torch.zeros_like(q)
 
-        for j in range(0, L_k, block_size):
+        for j in range(0, S, block_size):
+            k = K[:, j:j + block_size, :]
+            v = V[:, j:j + block_size, :]
+            qk = (q @ k.transpose(-2, -1)) * qk_scale
+            m_ij = torch.maximum(m_i, qk.amax(dim=-1, keepdim=True))
+            p = torch.exp(qk - m_ij)
+            alpha = torch.exp(m_i - m_ij)
+            l_ij = p.sum(dim=-1, keepdim=True)
+            acc = alpha * acc + p @ v
+            l_i = alpha * l_i + l_ij
+            m_i = m_ij
 
-            k_block = K[:, j:j + block_size, :]
-            v_block = V[:, j:j + block_size, :]
-
-            attn_score_b = q_block @ k_block.transpose(-2, -1) / math.sqrt(D)
-
-            _mx = torch.maximum(
-                mx, attn_score_b.amax(dim=-1, keepdim=True)
-            )
-
-            alpha = torch.exp(mx - _mx)
-            p = torch.exp(attn_score_b - _mx)
-
-            sm = alpha * sm + p.sum(dim=-1, keepdim=True)
-            acc = alpha * acc + p @ v_block
-
-            mx = _mx
-
-        out[:, i:i + block_size, :] = acc / sm
+        out[:, i:i + block_size, :] = acc / l_i
 
     return out
 ```
@@ -289,14 +287,14 @@ def flash_attention(Q: torch.Tensor, K: torch.Tensor, V: torch.Tensor, block_siz
 
 | 연산 | 결과 shape | 의미 |
 |---|---|---|
-| `q_block @ k_block.transpose(-2, -1)` | (B, Br, Bc) | 각 query와 key의 내적 |
-| `attn_score_b.amax(-1, keepdim=True)` | (B, Br, 1) | 새 블록만의 행별 최대 |
-| `torch.maximum(mx, ...)` | (B, Br, 1) | 과거까지 포함한 행별 최대 |
-| `p.sum(-1, keepdim=True)` | (B, Br, 1) | 새 분모 기여분 |
-| `p @ v_block` | (B, Br, D) | Bc축으로 합산한 새 분자 기여분 |
-| `acc / sm` | (B, Br, D) | 같은 행의 D개 성분을 같은 분모로 나눔 |
+| `qk = (q @ k.transpose(-2, -1)) * qk_scale` | (B, Br, Bc) | 스케일을 적용한 내적 |
+| `qk.amax(-1, keepdim=True)` | (B, Br, 1) | 새 블록만의 행별 최대 |
+| `m_ij = torch.maximum(m_i, ...)` | (B, Br, 1) | 과거까지 포함한 행별 최대 |
+| `l_ij = p.sum(-1, keepdim=True)` | (B, Br, 1) | 새 분모 기여분 |
+| `p @ v` | (B, Br, D) | Bc축으로 합산한 새 분자 기여분 |
+| `acc / l_i` | (B, Br, D) | 같은 행의 D개 성분을 같은 분모로 나눔 |
 
-`new_full`과 `new_zeros`는 선택 사항이다. `Q.new_full(shape, -torch.inf)`는 여기서 `torch.full(shape, -torch.inf, dtype=Q.dtype, device=Q.device)`와 같다. `sm`은 `torch.zeros_like(mx)`로도 만들 수 있다. `acc`는 `q_block`과 모양이 같다. 초기 최댓값 −∞는 빈 집합을 나타내며 첫 유한 점수가 들어오면 보정 계수는 0이다.
+`Q.new_full(shape, -torch.inf)`는 `torch.full(shape, -torch.inf, dtype=Q.dtype, device=Q.device)`와 같다. `l_i`는 `m_i`와 모양이 같아 `zeros_like`로 만들었다. `Q.new_zeros((B, q.size(1), 1))`도 같은 결과를 준다. `acc`는 `q`와 모양이 같다. 초기 최댓값 −∞는 빈 집합을 나타내며 첫 유한 점수가 들어오면 보정 계수는 0이다.
 
 ### 계산량과 메모리 비교
 
@@ -316,11 +314,11 @@ $T=\min(S,\mathrm{block\_size})$라고 하자. 세 방법 모두 모든 query-ke
 |---|---|---|
 | [FlashAttention, Algorithm 1](https://arxiv.org/pdf/2205.14135#page=5) | K/V → Q | 지금까지의 정규화된 출력 |
 | [FlashAttention-2, §3.1과 Algorithm 1](https://arxiv.org/pdf/2307.08691#page=6) | Q → K/V | 정규화 전 가중합. 마지막에 한 번 나눈다. |
-| 이 문제 | Q → K/V | `acc`를 유지하고 마지막에 `acc / sm`을 쓴다. |
+| 이 문제 | Q → K/V | `acc`를 유지하고 마지막에 `acc / l_i`를 쓴다. |
 
 첫 방식에서 중간 출력이 4이고 분모가 1.5라면 다음 블록과 합칠 때 분자 $4\times1.5=6$을 복원할 수 있다. 두 번째 방식은 그 6을 계속 들고 간다. 그래서 **매번 나누어도 분모를 함께 보존하면 정확하다.** 이 문제에서는 중간 나눗셈을 생략하는 두 번째 방식이 더 간단하다.
 
-[Triton 공식 Fused Attention 예제](https://triton-lang.org/main/getting-started/tutorials/06-fused-attention.html)의 `_attn_fwd_inner`에서 `m_i`, `l_i`, `acc`는 각각 여기의 `mx`, `sm`, `acc`다. 실제 코드도 이전 누적값에 α를 **곱한다**. 예제에서 `exp2`를 쓰는 이유는 점수에 미리 $\log_2 e$를 곱했기 때문이다. $2^{x\log_2 e}=e^x$이므로 노트에서는 `torch.exp`를 그대로 쓴다.
+Triton 공식 예제에서 `exp2`를 쓰는 이유는 점수에 미리 $\log_2 e$를 곱했기 때문이다. $2^{x\log_2 e}=e^x$이므로 노트에서는 `torch.exp`를 그대로 쓴다.
 
 **면접에서 “왜 빨라질 수 있나요?”라고 물으면** GPU 메인 메모리(HBM)와 칩 내부의 빠른 메모리(SRAM) 사이에 어떤 데이터가 오가는지 설명한다. [원 논문 §3.1](https://arxiv.org/pdf/2205.14135#page=4)의 커널은 점수와 가중치 타일을 칩 안에서 바로 소비해 전체 행렬을 HBM에 썼다가 읽는 일을 피한다. 역전파 때는 필요한 타일을 다시 계산한다. 앞 표의 1,024는 점수 타일 한 개의 원소 수다. 이 숫자만으로 GPU 메모리 사용량이나 실행 시간을 예측할 수는 없다.
 
@@ -329,6 +327,8 @@ $T=\min(S,\mathrm{block\_size})$라고 하자. 세 방법 모두 모든 query-ke
 <a id="debug"></a>
 
 ## 4. 실제 실수 복기
+
+당시 코드의 변수명도 본문 표기에 맞춰 옮겼다.
 
 ### 왜 첫 번째 블록은 되는데 두 번째에서 amax가 터졌나?
 
@@ -345,26 +345,26 @@ IndexError: amax(): Expected reduction dim -1 to have non-zero size.
 | 4, 0 | 0:8 (너무 넓음) | 0:4 |
 | 4, 4 | 4:8 | 4:8 |
 
-두 번째 반복에서 K는 `(1, 0, 4)`가 된다. 행렬곱은 빈 열을 가진 `(1, 4, 0)`을 만들 수 있지만, 빈 행에서 최대를 고를 수는 없다. 오류가 난 줄보다 앞에서 `i, j, k_block.shape, attn_score_b.shape`를 확인하면 원인이 보인다. K와 V **양쪽 끝 인덱스**에 j를 쓴다.
+두 번째 반복에서 K는 `(1, 0, 4)`가 된다. 행렬곱은 빈 열을 가진 `(1, 4, 0)`을 만들 수 있지만, 빈 행에서 최대를 고를 수는 없다. 오류가 난 줄보다 앞에서 `i, j, k.shape, qk.shape`를 확인하면 원인이 보인다. K와 V **양쪽 끝 인덱스**에 j를 쓴다.
 
 ### 왜 작은 예제에서 shape 오류가 숨어 있었나?
 
 | 당시 코드 | 수정 코드 | 이유 |
 |---|---|---|
-| `mx, acc` 모두 `torch.zeros((L_q, L_k))` | `mx`는 (B, Br, 1), `acc`는 (B, Br, D) | 배치와 현재 query 행별로 관리한다. |
-| `_mx = attn_score_b.amax(dim=-1)` | `_mx = torch.maximum(mx, attn_score_b.amax(-1, keepdim=True))` | 과거 최대를 유지하고 key 축 자리를 남긴다. |
-| `sm = torch.sum(shifted)` | `sm = alpha * sm + p.sum(-1, keepdim=True)` | 지수화한 뒤 key 축만 더한다. |
-| `torch.softmax(shifted, dim=-1)` | `p = torch.exp(attn_score_b - _mx)` | 블록별 정규화를 피하고 마지막에 한 번 나눈다. |
+| `m_i, acc` 모두 `torch.zeros((S, S))` | `m_i`는 (B, Br, 1), `acc`는 (B, Br, D) | 배치와 현재 query 행별로 관리한다. |
+| `m_ij = qk.amax(dim=-1)` | `m_ij = torch.maximum(m_i, qk.amax(-1, keepdim=True))` | 과거 최대를 유지하고 key 축 자리를 남긴다. |
+| `l_i = torch.sum(qk - m_ij)` | `l_ij = p.sum(-1, keepdim=True)` 후 `l_i = alpha * l_i + l_ij` | 지수화한 뒤 key 축만 더한다. |
+| `torch.softmax(qk - m_ij, dim=-1)` | `p = torch.exp(qk - m_ij)` | 블록별 정규화를 피하고 마지막에 한 번 나눈다. |
 
 예를 들어 `(1, 4, 4) - (1, 4)`는 실행된다. 오른쪽부터 축이 정렬되어 query별 최대 4개가 **열 방향**으로 적용된다. 원하는 연산은 `(1, 4, 4) - (1, 4, 1)`이다. 합산에서도 `(1, 4, 1) + (1, 4)`가 `(1, 4, 4)`로 커진다. B=2, Br=3, Bc=1처럼 축 길이를 다르게 두면 이런 실수를 찾기 쉽다.
 
-### 왜 sm과 acc를 다시 더하면 안 되나?
+### 왜 `l_i`와 `acc`를 다시 더하면 안 되나?
 
-대화에서 생각했던 `sm = alpha * sm + sm`과 `acc = alpha * acc + acc`는 처음 값이 0이라 계속 0이다. 첫 블록 하나만 대입해도 이상함을 알 수 있다. 손계산에서는 첫 반복 직후 이미 sm=1.5, acc=6이어야 했다.
+대화에서 생각했던 `l_i = alpha * l_i + l_i`와 `acc = alpha * acc + acc`는 처음 값이 0이라 계속 0이다. 첫 블록 하나만 대입해도 이상함을 알 수 있다. 손계산에서는 첫 반복 직후 이미 `l_i=1.5`, `acc=6`이어야 했다.
 
-- 더하기 왼쪽은 **과거**다. `alpha * sm`과 `alpha * acc`가 이전 합을 새 기준으로 바꾼다.
-- 오른쪽은 **이번 블록**이다. `p.sum(...)`과 `p @ v_block`이 새 토큰의 기여분이다.
-- 두 합을 갱신한 뒤 `mx = _mx`로 넘긴다. 그 전에 mx를 덮어쓰고 alpha를 계산하면 항상 1이 된다.
+- 더하기 왼쪽은 **과거**다. `alpha * l_i`와 `alpha * acc`가 이전 합을 새 기준으로 바꾼다.
+- 오른쪽은 **이번 블록**이다. `l_ij = p.sum(...)`와 `p @ v`가 새 토큰의 기여분이다.
+- 두 합을 갱신한 뒤 `m_i = m_ij`로 넘긴다. 그 전에 `m_i`를 덮어쓰고 `alpha`를 계산하면 항상 1이 된다.
 
 <a id="tests"></a>
 
@@ -417,23 +417,23 @@ for fn in (stream_kv, flash_attention):
 
 ## 6. 심화 · FlashAttention-3와 4는 무엇을 더 줄였을까?
 
-여기부터는 제출 범위 밖이다. 코드에서 `attn_score_b`와 `p @ v_block`은 행렬곱이고, 그 사이에 최댓값 계산과 지수화가 있다. GPU에서 이 연산들은 서로 다른 장치를 쓴다. **행렬곱만 두 배 빨라지면 전체 attention도 두 배 빨라질까?** 예를 들어 순차 실행에서 행렬곱 6μs, 나머지 4μs라면 10μs가 7μs로 줄어든다. 이 숫자는 설명용이다. 남은 4μs를 어떻게 다룰지가 다음 세대의 질문이다.
+여기부터는 제출 범위 밖이다. 코드에서 `qk`와 `p @ v`는 행렬곱이고, 그 사이에 최댓값 계산과 지수화가 있다. GPU에서 이 연산들은 서로 다른 장치를 쓴다. **행렬곱만 두 배 빨라지면 전체 attention도 두 배 빨라질까?** 예를 들어 순차 실행에서 행렬곱 6μs, 나머지 4μs라면 10μs가 7μs로 줄어든다. 이 숫자는 설명용이다. 남은 4μs를 어떻게 다룰지가 다음 세대의 질문이다.
 
 | 세대 | 해결하려는 문제 | 노트 코드에서 떠올릴 부분 |
 |---|---|---|
 | FA1 | 전체 점수 행렬을 GPU 메모리에 쓰고 읽는 비용 | 점수와 가중치를 블록 안에서 소비 |
-| FA2 | 반복되는 정규화와 부족한 병렬성 | Q 블록별 독립 처리, 마지막에 `acc / sm` |
-| FA3 · Hopper | 데이터 이동과 softmax 중에 행렬곱 장치가 기다리는 시간 | 다음 `attn_score_b`와 현재 `p` 계산을 겹침 |
+| FA2 | 반복되는 정규화와 부족한 병렬성 | Q 블록별 독립 처리, 마지막에 `acc / l_i` |
+| FA3 · Hopper | 데이터 이동과 softmax 중에 행렬곱 장치가 기다리는 시간 | 다음 `qk`와 현재 `p` 계산을 겹침 |
 | FA4 · Blackwell | 행렬곱에 비해 느린 지수 연산, 보정, 메모리 이동 | `exp` 작업 분산, 조건에 따라 `alpha * acc` 생략 |
 
 ### FA3 · 다음 블록에서 미리 계산할 수 있는 것은?
 
-현재 블록 j의 `p`는 현재 점수가 있어야 계산된다. 반면 **다음 블록의 점수** $Q_i K_{j+1}^T$에는 현재 `mx`, `sm`, `acc`가 하나도 들어가지 않는다. 이 독립성이 출발점이다.
+현재 블록 j의 `p`는 현재 점수가 있어야 계산된다. 반면 **다음 블록의 점수** $Q_i K_{j+1}^T$에는 현재 `m_i`, `l_i`, `acc`가 하나도 들어가지 않는다. 이 독립성이 출발점이다.
 
 | 현재 처리 중인 일 | 동시에 진행할 수 있는 일 | 여전히 기다려야 하는 일 |
 |---|---|---|
 | 블록 j의 점수 계산 | 다음 K/V 타일을 칩 안으로 전송 | j의 점수를 쓰는 행별 최댓값 |
-| 블록 j의 softmax 계산 | 다음 블록의 점수 행렬곱 | j의 가중치가 필요한 `p @ v_block` |
+| 블록 j의 softmax 계산 | 다음 블록의 점수 행렬곱 | j의 가중치가 필요한 `p @ v` |
 
 [FA3 논문 §3](https://arxiv.org/pdf/2407.08608)과 [저자들의 실행 순서 그림](https://pytorch.org/blog/flashattention-3/)을 볼 때는 다음 두 가지를 구분한다.
 
@@ -460,9 +460,9 @@ $$
 
 최댓값은 지수값을 1 이하로 제한하기 좋은 기준이다. 새 점수가 조금 커졌어도 수치 범위에 여유가 있으면 이전 기준을 유지할 수 있다. 그러면 과거 분자 벡터의 D개 성분을 모두 다시 곱할 필요가 없다.
 
-**2절의 숫자로 비교하자.** 첫 블록이 끝나면 기준은 ln 2, `sm=1.5`, `acc=6`이다. 다음 두 점수는 모두 ln 4이고 V는 [8, 10]이다.
+**2절의 숫자로 비교하자.** 첫 블록이 끝나면 기준은 ln 2, `l_i=1.5`, `acc=6`이다. 다음 두 점수는 모두 ln 4이고 V는 [8, 10]이다.
 
-| 계산 방법 | 과거에 곱할 α | 새 p | 새 sm | 새 acc | 출력 |
+| 계산 방법 | 과거에 곱할 α | 새 p | 새 l_i | 새 acc | 출력 |
 |---|---:|---|---:|---:|---:|
 | ln 4로 즉시 변경 | ½ | [1, 1] | 0.75 + 2 = 2.75 | 3 + 18 = 21 | 84/11 |
 | ln 2를 그대로 유지 | 1 | [2, 2] | 1.5 + 4 = 5.5 | 6 + 36 = 42 | 84/11 |
@@ -470,27 +470,27 @@ $$
 
 두 번째 줄에서 $p=e^{\ln4-\ln2}=2$다. `p`는 아직 확률이 아니므로 1을 넘어도 된다. **α만 1로 바꾸면 세 번째 줄이 된다. 새 p를 계산할 때 빼는 기준도 그대로 둬야 한다.**
 
-[공식 CuTe DSL 구현의 softmax.py](https://github.com/Dao-AILab/flash-attention/blob/main/flash_attn/cute/softmax.py)에서 `update_row_max`를 찾아보자. `row_max_old`는 노트의 `mx`, `row_max_new`는 `_mx` 후보, `acc_scale`은 `alpha`에 해당한다. 조건부 보정이 활성화되고 차이가 작으면 이전 기준을 유지하고 `acc_scale`을 1로 둔다. 다음은 한 행의 두 번째 블록만 재현한 실험이다.
+[공식 CuTe DSL 구현의 softmax.py](https://github.com/Dao-AILab/flash-attention/blob/main/flash_attn/cute/softmax.py)에서 `update_row_max`를 찾아보자. 조건부 보정이 활성화되고 차이가 작으면 이전 기준을 유지하고 `alpha`를 1로 둔다. 다음은 한 행의 두 번째 블록만 재현한 실험이다.
 
 ```python
 # 2절의 첫 블록 처리 결과와 두 번째 블록
-row_max_old = math.log(2)
-sm, acc = 1.5, 6.0
-attn_score_b = torch.tensor([math.log(4)] * 2, dtype=torch.float64)
-v_block = torch.tensor([8., 10.], dtype=torch.float64)
+qk = torch.tensor([math.log(4)] * 2, dtype=torch.float64)
+v = torch.tensor([8., 10.], dtype=torch.float64)
 
 for rescale_threshold in (0., 8.):  # log2 단위
-    row_max_new = max(row_max_old, attn_score_b.max().item())
-    gap_log2 = (row_max_new - row_max_old) / math.log(2)
+    m_i, l_i, acc = math.log(2), 1.5, 6.0
+    m_ij = max(m_i, qk.max().item())
+    gap_log2 = (m_ij - m_i) / math.log(2)
     if gap_log2 <= rescale_threshold:
-        row_max_new = row_max_old
+        m_ij = m_i
 
-    acc_scale = math.exp(row_max_old - row_max_new)
-    p = torch.exp(attn_score_b - row_max_new)
-    new_sm = acc_scale * sm + p.sum()
-    new_acc = acc_scale * acc + p @ v_block
-    assert math.isclose((new_acc / new_sm).item(), 84 / 11)
-    print(acc_scale, new_sm.item(), new_acc.item())
+    p = torch.exp(qk - m_ij)
+    alpha = math.exp(m_i - m_ij)
+    l_ij = p.sum()
+    acc = alpha * acc + p @ v
+    l_i = alpha * l_i + l_ij
+    assert math.isclose((acc / l_i).item(), 84 / 11)
+    print(alpha, l_i.item(), acc.item())
 ```
 
 논문의 예시 임계값 8은 **밑이 2인 지수 단위**다. $2^8=256$이므로 자연지수 점수로는 $8\ln 2$에 해당한다. 매번 직전 블록의 최대와 비교하면 작은 상승이 계속 누적될 수 있다. 실제로 유지해 온 기준과 비교해야 한다. 위 실험은 산술 검증용이며 GPU에서 곱셈을 생략해 얻는 성능을 측정하지 않는다.
@@ -554,7 +554,7 @@ I keep the same reference for both the old sums and the new weights. That common
 ## 9. 면접 직전 20초 복습
 
 - **i는 출력 행, j는 K/V 범위.** 둘 다 시퀀스 축이다. 실제 블록 길이는 슬라이스에서 읽는다.
-- **행마다 스칼라 둘과 벡터 하나.** mx와 sm은 `(B, Br, 1)`, acc는 `(B, Br, D)`. 초기값은 −∞, 0, 0.
+- **행마다 스칼라 둘과 벡터 하나.** `m_i`와 `l_i`는 `(B, Br, 1)`, acc는 `(B, Br, D)`. 초기값은 −∞, 0, 0.
 - **과거를 보정하고 현재를 더한다.** $m'=\max(m,\max_j s_j)$, $\alpha=e^{m-m'}$, $p=e^{s-m'}$.
-- `sm = alpha * sm + p.sum(-1, keepdim=True)`, `acc = alpha * acc + p @ v_block`. 그다음 `mx = _mx`로 갱신한다.
-- **j 루프가 끝나면** 해당 Q 위치에 `acc / sm`을 쓴다.
+- `l_i = alpha * l_i + l_ij`, `acc = alpha * acc + p @ v`. 그다음 `m_i = m_ij`로 갱신한다.
+- **j 루프가 끝나면** 해당 Q 위치에 `acc / l_i`를 쓴다.
